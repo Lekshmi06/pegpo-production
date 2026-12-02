@@ -5,6 +5,104 @@ export type TuitionPlatformTier = "standard" | "gold" | "platinum" | "diamond";
 export type TuitionTeachingMode = "online" | "offline" | "hybrid";
 export type TuitionInterviewStatus = "pending_interview" | "interview_scheduled" | "approved" | "rejected";
 
+export type SectionVerificationStatus = "not_submitted" | "pending_review" | "verified" | "rejected";
+
+export interface IPersonalDetailsSection {
+  fullName?: string;
+  phone?: string;
+  whatsapp?: string;
+  city?: string;
+  state?: string;
+  bio?: string;
+  languagesSpoken?: string[];
+  avatarUrl?: string;
+  status: SectionVerificationStatus;
+  rejectionReason?: string;
+  updatedAt?: Date;
+  verifiedAt?: Date;
+}
+
+export interface IIdentityKycSection {
+  idType?: "Aadhaar" | "PAN" | "Passport" | "Driving License";
+  idNumber?: string;
+  documentUrls: string[];
+  status: SectionVerificationStatus;
+  rejectionReason?: string;
+  updatedAt?: Date;
+  verifiedAt?: Date;
+}
+
+export interface IEducationEntry {
+  degree: string;
+  institution: string;
+  fieldOfStudy?: string;
+  graduationYear?: number;
+  score?: string;
+  certificateUrl?: string;
+}
+
+export interface IEducationSection {
+  entries: IEducationEntry[];
+  status: SectionVerificationStatus;
+  rejectionReason?: string;
+  updatedAt?: Date;
+  verifiedAt?: Date;
+}
+
+export interface IExperienceEntry {
+  role: string;
+  organization: string;
+  fromYear: number;
+  toYear?: number;
+  current?: boolean;
+  proofUrl?: string;
+}
+
+export interface IExperienceSection {
+  totalYears: number;
+  gradesTaught: string[];
+  subjects: string[];
+  entries: IExperienceEntry[];
+  status: SectionVerificationStatus;
+  rejectionReason?: string;
+  updatedAt?: Date;
+  verifiedAt?: Date;
+}
+
+export interface ICertificationEntry {
+  title: string;
+  issuer: string;
+  year?: number;
+  certificateUrl?: string;
+}
+
+export interface ISkillsSection {
+  tags: string[];
+  certifications: ICertificationEntry[];
+  status: SectionVerificationStatus;
+  rejectionReason?: string;
+  updatedAt?: Date;
+  verifiedAt?: Date;
+}
+
+export interface IIntroVideoSection {
+  videoUrl?: string;
+  durationNote?: string;
+  status: SectionVerificationStatus;
+  rejectionReason?: string;
+  updatedAt?: Date;
+  verifiedAt?: Date;
+}
+
+export interface IVerificationSections {
+  personalDetails?: IPersonalDetailsSection;
+  identityKyc?: IIdentityKycSection;
+  education?: IEducationSection;
+  experience?: IExperienceSection;
+  skills?: ISkillsSection;
+  introVideo?: IIntroVideoSection;
+}
+
 export interface ITuitionEducation {
   degree: string;
   institution: string;
@@ -123,6 +221,7 @@ export interface ITuitionProviderProfile extends Document {
     maxHourlyRate?: number;
     currency: string;
   };
+  verificationSections?: IVerificationSections;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -344,6 +443,116 @@ const tuitionProviderProfileSchema = new Schema<ITuitionProviderProfile>(
       minHourlyRate: { type: Number, min: 0, default: 500 },
       maxHourlyRate: { type: Number, min: 0, default: 2000 },
       currency: { type: String, default: "INR" },
+    },
+    verificationSections: {
+      personalDetails: {
+        fullName: { type: String, trim: true },
+        phone: { type: String, trim: true },
+        whatsapp: { type: String, trim: true },
+        city: { type: String, trim: true },
+        state: { type: String, trim: true },
+        bio: { type: String, trim: true },
+        languagesSpoken: [{ type: String, trim: true }],
+        avatarUrl: { type: String, trim: true },
+        status: {
+          type: String,
+          enum: ["not_submitted", "pending_review", "verified", "rejected"],
+          default: "not_submitted",
+        },
+        rejectionReason: { type: String, trim: true },
+        updatedAt: { type: Date },
+        verifiedAt: { type: Date },
+      },
+      identityKyc: {
+        idType: {
+          type: String,
+          enum: ["Aadhaar", "PAN", "Passport", "Driving License"],
+        },
+        idNumber: { type: String, trim: true },
+        documentUrls: [{ type: String, trim: true }],
+        status: {
+          type: String,
+          enum: ["not_submitted", "pending_review", "verified", "rejected"],
+          default: "not_submitted",
+        },
+        rejectionReason: { type: String, trim: true },
+        updatedAt: { type: Date },
+        verifiedAt: { type: Date },
+      },
+      education: {
+        entries: [
+          {
+            degree: { type: String, required: true },
+            institution: { type: String, required: true },
+            fieldOfStudy: { type: String, trim: true },
+            graduationYear: { type: Number },
+            score: { type: String, trim: true },
+            certificateUrl: { type: String, trim: true },
+          },
+        ],
+        status: {
+          type: String,
+          enum: ["not_submitted", "pending_review", "verified", "rejected"],
+          default: "not_submitted",
+        },
+        rejectionReason: { type: String, trim: true },
+        updatedAt: { type: Date },
+        verifiedAt: { type: Date },
+      },
+      experience: {
+        totalYears: { type: Number, default: 0 },
+        gradesTaught: [{ type: String, trim: true }],
+        subjects: [{ type: String, trim: true }],
+        entries: [
+          {
+            role: { type: String, required: true },
+            organization: { type: String, required: true },
+            fromYear: { type: Number, required: true },
+            toYear: { type: Number },
+            current: { type: Boolean, default: false },
+            proofUrl: { type: String, trim: true },
+          },
+        ],
+        status: {
+          type: String,
+          enum: ["not_submitted", "pending_review", "verified", "rejected"],
+          default: "not_submitted",
+        },
+        rejectionReason: { type: String, trim: true },
+        updatedAt: { type: Date },
+        verifiedAt: { type: Date },
+      },
+      skills: {
+        tags: [{ type: String, trim: true }],
+        certifications: [
+          {
+            title: { type: String, required: true },
+            issuer: { type: String, required: true },
+            year: { type: Number },
+            certificateUrl: { type: String, trim: true },
+          },
+        ],
+        status: {
+          type: String,
+          enum: ["not_submitted", "pending_review", "verified", "rejected"],
+          default: "not_submitted",
+        },
+        rejectionReason: { type: String, trim: true },
+        updatedAt: { type: Date },
+        verifiedAt: { type: Date },
+      },
+      introVideo: {
+        videoUrl: { type: String, trim: true },
+        durationNote: { type: String, trim: true },
+        status: {
+          type: String,
+          enum: ["not_submitted", "pending_review", "verified", "rejected"],
+          default: "not_submitted",
+        },
+        rejectionReason: { type: String, trim: true },
+        updatedAt: { type: Date },
+        verifiedAt: { type: Date },
+      },
     },
     isActive: {
       type: Boolean,

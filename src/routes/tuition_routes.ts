@@ -15,6 +15,7 @@ import complaintController from "../controllers/complaint_controller";
 import homeworkController from "../controllers/homework_controller";
 import * as assessmentController from "../controllers/live_assessment_controller";
 import tuitionAssessmentController from "../controllers/tuition_assessment_controller";
+import { tuitionVerificationController } from "../controllers/tuition_verification_controller";
 import { combinedStudyUpload } from "../config/combined_study_upload";
 import { tuitionMediaUpload, tuitionSubmissionUpload } from "../config/tuition_media_upload";
 import { getStudentSchedule } from "../services/tuition_schedule_service";
@@ -200,6 +201,26 @@ router.post(
   authenticateUser,
   tuitionMediaUpload.single("file"),
   tuitionAssessmentController.uploadTuitionMedia
+);
+
+// ==========================================
+// 13. TUITION TEACHER PROFILE & CREDENTIAL VERIFICATION
+// ==========================================
+router.get(
+  "/teacher/profile-verification",
+  authenticateUser,
+  tuitionVerificationController.getTeacherProfileVerification
+);
+router.put(
+  "/teacher/profile-verification/:section",
+  authenticateUser,
+  tuitionVerificationController.updateTeacherVerificationSection
+);
+router.post(
+  "/teacher/profile-verification/upload",
+  authenticateUser,
+  tuitionMediaUpload.single("file"),
+  tuitionVerificationController.uploadVerificationFile
 );
 
 export default router;

@@ -2,6 +2,7 @@ import { Router } from "express";
 import adminEdupyeController from "../controllers/admin_edupye_controller";
 import academyController from "../controllers/academy_controller";
 import contentController from "../controllers/content_controller";
+import { tuitionVerificationController } from "../controllers/tuition_verification_controller";
 import { authenticateUser, requireTuitionPlatformAdmin } from "../middlewares/auth_middleware";
 
 const router = Router();
@@ -17,6 +18,8 @@ router.put("/content/:key", authenticateUser, requireTuitionPlatformAdmin, conte
 
 // Module 33: Tuition Operations Hub - Teachers
 router.get("/tuition/teachers", authenticateUser, requireTuitionPlatformAdmin, adminEdupyeController.getTuitionTeachers);
+router.get("/tuition/teachers/:teacherId/profile-verification", authenticateUser, requireTuitionPlatformAdmin, tuitionVerificationController.getAdminTeacherProfileVerification);
+router.patch("/tuition/teachers/:teacherId/profile-verification/:section/review", authenticateUser, requireTuitionPlatformAdmin, tuitionVerificationController.reviewTeacherVerificationSection);
 router.patch("/tuition/teachers/:id/verify", authenticateUser, requireTuitionPlatformAdmin, adminEdupyeController.verifyTeacher);
 router.patch("/tuition/teachers/:id/interview", authenticateUser, requireTuitionPlatformAdmin, adminEdupyeController.scheduleTeacherInterview);
 router.patch("/tuition/teachers/:id/accept", authenticateUser, requireTuitionPlatformAdmin, adminEdupyeController.acceptTeacher);

@@ -22,6 +22,7 @@ interface AuthenticatedPeer {
   socket: WebSocket;
   isMicMuted: boolean;
   isVideoMuted: boolean;
+  isScreenSharing?: boolean;
 }
 
 // In-memory room manager: sessionId -> Map<userId, AuthenticatedPeer>
@@ -188,6 +189,7 @@ export function setupClassroomSignallingServer(server: HttpServer): WebSocketSer
       socket: ws,
       isMicMuted: false,
       isVideoMuted: false,
+      isScreenSharing: false,
     };
 
     room.set(userId, peer);
@@ -202,6 +204,7 @@ export function setupClassroomSignallingServer(server: HttpServer): WebSocketSer
         role: p.role,
         isMicMuted: p.isMicMuted,
         isVideoMuted: p.isVideoMuted,
+        isScreenSharing: Boolean(p.isScreenSharing),
       }));
 
     const currentBoard = roomWhiteboards.get(sessionId) || [];
@@ -241,7 +244,7 @@ export function setupClassroomSignallingServer(server: HttpServer): WebSocketSer
       JSON.stringify({
         type: "room-state",
         sessionId,
-        self: { peerId: userId, name, role },
+        self: { peerId: userId, name, role, isScreenSharing: Boolean(peer.isScreenSharing) },
         peers: existingPeers,
         whiteboardState: currentBoard,
         allowStudentBoardDraw: allowGlobal,
@@ -263,6 +266,7 @@ export function setupClassroomSignallingServer(server: HttpServer): WebSocketSer
           role,
           isMicMuted: peer.isMicMuted,
           isVideoMuted: peer.isVideoMuted,
+          isScreenSharing: Boolean(peer.isScreenSharing),
         },
       },
       userId
@@ -350,6 +354,9 @@ export function setupClassroomSignallingServer(server: HttpServer): WebSocketSer
             // Update and broadcast mic/video mute status
             peer.isMicMuted = Boolean(message.isMicMuted);
             peer.isVideoMuted = Boolean(message.isVideoMuted);
+            if (message.isScreenSharing !== undefined) {
+              peer.isScreenSharing = Boolean(message.isScreenSharing);
+            }
             await updateParticipantMedia(
               sessionId,
               userId,
@@ -361,6 +368,7 @@ export function setupClassroomSignallingServer(server: HttpServer): WebSocketSer
               peerId: userId,
               isMicMuted: peer.isMicMuted,
               isVideoMuted: peer.isVideoMuted,
+              isScreenSharing: Boolean(peer.isScreenSharing),
             });
             break;
           }
