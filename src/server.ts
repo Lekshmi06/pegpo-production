@@ -42,6 +42,7 @@ import adminCrmRoutes from "./routes/admin_crm_routes";
 import adminEdupyeRoutes from "./routes/admin_edupye_routes";
 import contentRoutes from "./routes/content_routes";
 import landingCmsRoutes from "./routes/landing_cms_routes";
+import { siteCmsPublicRouter, siteCmsAdminRouter } from "./routes/site_cms_routes";
 import http from "http";
 import { setupClassroomSignallingServer } from "./websocket/classroom_signalling";
 
@@ -154,6 +155,8 @@ app.use((req, res, next) => {
 
 app.use("/uploads", express.static(path.resolve("uploads")));
 app.use("/api/auth", authRoutes);
+app.use("/api/cms/public", siteCmsPublicRouter);
+app.use("/api/admin/cms", siteCmsAdminRouter);
 app.use("/api/public", landingCmsRoutes);
 app.use("/api/admin", landingCmsRoutes);
 app.use("/api/admin", adminEdupyeRoutes);

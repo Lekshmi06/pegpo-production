@@ -1,14 +1,11 @@
 import mongoose, { Document, Schema } from "mongoose";
 
 export interface ISiteContent extends Document {
-  key: string; // e.g. "hero", "tuitionBanner", "featuredPrograms", "announcements", "landingPage"
-  section: string;
+  key: string;
   data: Record<string, any>;
-  lastUpdatedBy?: string;
-  isPublished: boolean;
-  publishedAt?: Date;
-  createdAt: Date;
+  updatedBy?: string;
   updatedAt: Date;
+  createdAt: Date;
 }
 
 const siteContentSchema = new Schema<ISiteContent>(
@@ -20,30 +17,19 @@ const siteContentSchema = new Schema<ISiteContent>(
       trim: true,
       index: true,
     },
-    section: {
-      type: String,
-      default: "general",
-    },
     data: {
       type: Schema.Types.Mixed,
       required: true,
       default: {},
     },
-    lastUpdatedBy: {
+    updatedBy: {
       type: String,
-      default: "system",
-    },
-    isPublished: {
-      type: Boolean,
-      default: true,
-    },
-    publishedAt: {
-      type: Date,
-      default: Date.now,
+      trim: true,
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+  }
 );
 
-export default mongoose.models.SiteContent ||
-  mongoose.model<ISiteContent>("SiteContent", siteContentSchema);
+export default mongoose.model<ISiteContent>("SiteContent", siteContentSchema);
