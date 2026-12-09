@@ -49,6 +49,20 @@ export const getTeacherController = async (
     }
 
     const profile = await getTeacherById(id);
+    const callerRole = (req.user?.activeRole || req.user?.userType || "").toLowerCase();
+    const isAdmin = callerRole === "admin" || callerRole === "super_admin";
+    const ownsProfile =
+      (req.teacherProfile && req.teacherProfile._id.toString() === id) ||
+      (req.user && (profile as any)?.userId?.toString() === req.user._id.toString());
+
+    if (!isAdmin && !ownsProfile) {
+      res.status(403).json({
+        success: false,
+        message: "Forbidden: You cannot access another teacher's profile.",
+      });
+      return;
+    }
+
     res.status(200).json({
       success: true,
       data: profile,
@@ -114,6 +128,16 @@ export const updateTeacherController = async (
       return;
     }
 
+    const callerRole = (req.user?.activeRole || req.user?.userType || "").toLowerCase();
+    const isAdmin = callerRole === "admin" || callerRole === "super_admin";
+    if (!isAdmin && req.teacherProfile?._id.toString() !== id) {
+      res.status(403).json({
+        success: false,
+        message: "Forbidden: You cannot update another teacher's profile.",
+      });
+      return;
+    }
+
     const profile = await updateTeacherProfile(id, req.body as UpdateTeacherData);
     res.status(200).json({
       success: true,
@@ -137,16 +161,12 @@ export const getTeacherMeController = async (
   res: Response
 ): Promise<void> => {
   try {
-    const authHeader = req.headers.authorization;
-    const userId =
-      authHeader?.startsWith("Bearer ")
-        ? authHeader.substring(7)
-        : (req.query.userId as string);
+    const userId = req.user?._id?.toString();
 
-    if (!userId || !mongoose.isValidObjectId(userId)) {
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
       res.status(401).json({
         success: false,
-        message: "Valid authentication token or userId required",
+        message: "Valid authentication token required",
       });
       return;
     }
@@ -178,6 +198,16 @@ export const updateTeacherPasswordController = async (
       res.status(400).json({
         success: false,
         message: "Invalid teacher profile ID",
+      });
+      return;
+    }
+
+    const callerRole = (req.user?.activeRole || req.user?.userType || "").toLowerCase();
+    const isAdmin = callerRole === "admin" || callerRole === "super_admin";
+    if (!isAdmin && req.teacherProfile?._id.toString() !== id) {
+      res.status(403).json({
+        success: false,
+        message: "Forbidden: You cannot change another teacher's password.",
       });
       return;
     }

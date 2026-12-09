@@ -52,9 +52,9 @@ function resolveUserIdFromAuthHeader(req: Request): {
     ? authHeader.substring(7).trim()
     : undefined;
 
-  const rawToken = bearerToken || (req.headers["x-user-id"] as string);
+  const rawToken = bearerToken;
   if (!rawToken) {
-    return {};
+    return { isInvalid: true };
   }
 
   // Detect unexchanged SSO launch tokens

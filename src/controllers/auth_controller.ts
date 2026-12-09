@@ -685,15 +685,14 @@ export const meController = async (
 ): Promise<void> => {
   try {
     const authHeader = req.headers.authorization;
-    const token =
-      authHeader?.startsWith("Bearer ")
-        ? authHeader.substring(7)
-        : (req.query.userId as string);
+    const token = authHeader?.startsWith("Bearer ")
+      ? authHeader.substring(7).trim()
+      : undefined;
 
     if (!token) {
       res.status(401).json({
         success: false,
-        message: "No authentication token or user ID provided",
+        message: "Authentication token required",
       });
       return;
     }
@@ -706,9 +705,9 @@ export const meController = async (
     });
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : "Failed to get user profile";
+      error instanceof Error ? error.message : "Invalid or expired session";
 
-    res.status(404).json({
+    res.status(401).json({
       success: false,
       message,
     });

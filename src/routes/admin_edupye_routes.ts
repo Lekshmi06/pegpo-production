@@ -8,7 +8,7 @@ import { authenticateUser, requireTuitionPlatformAdmin } from "../middlewares/au
 const router = Router();
 
 // Platform Overview Analytics (Dashboard / Module 1)
-router.get("/edupye-analytics", adminEdupyeController.getEdupyeAnalytics);
+router.get("/edupye-analytics", authenticateUser, requireTuitionPlatformAdmin, adminEdupyeController.getEdupyeAnalytics);
 
 // EduPye Financials, Sales & Revenue (Accounting / Module 3)
 router.get("/edupye-accounts", authenticateUser, requireTuitionPlatformAdmin, adminEdupyeController.getEdupyeAccounts);

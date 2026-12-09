@@ -114,6 +114,32 @@ const SUBJECT_COLORS = [
   "#f97316", // Orange
 ];
 
+function getAttemptDurationSeconds(attempt: any): number {
+  if (typeof attempt?.timeSpentSeconds === "number" && attempt.timeSpentSeconds > 0) {
+    return attempt.timeSpentSeconds;
+  }
+  if (attempt?.completedAt && attempt?.startedAt) {
+    const diffSec = Math.round(
+      (new Date(attempt.completedAt).getTime() - new Date(attempt.startedAt).getTime()) / 1000
+    );
+    if (diffSec >= 60 && diffSec <= 14400) {
+      return diffSec;
+    }
+  }
+  // Fallback estimate from attempted questions when legacy attempts lack timeSpentSeconds
+  const questionCount = attempt?.attemptedCount || (Array.isArray(attempt?.answers) ? attempt.answers.length : 0) || 5;
+  return Math.max(300, Math.min(3600, questionCount * 90));
+}
+
+function getMondayOfWeek(date: Date): Date {
+  const d = new Date(date);
+  const day = d.getDay();
+  const distanceToMonday = (day + 6) % 7;
+  d.setDate(d.getDate() - distanceToMonday);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
 export async function getStudentAnalyticsData(
   userId: string,
   studentProfileId?: string
@@ -224,14 +250,55 @@ export async function getStudentAnalyticsData(
 
   testAttempts.forEach((attempt) => {
     const aDate = attempt.completedAt ? new Date(attempt.completedAt) : new Date(attempt.createdAt);
+    const attemptSec = getAttemptDurationSeconds(attempt);
     if (aDate >= startOfThisWeek && aDate <= now) {
-      thisWeekSeconds += attempt.timeSpentSeconds || 0;
+      thisWeekSeconds += attemptSec;
     } else if (aDate >= startOfLastWeek && aDate <= endOfLastWeek) {
-      lastWeekSeconds += attempt.timeSpentSeconds || 0;
+      lastWeekSeconds += attemptSec;
     }
   });
 
-  const thisWeekMinutes = Math.round(thisWeekSeconds / 60);
+  // Determine which 7-day Mon-Sun window to display in the chart & weekly summary
+  let chartWeekStart = startOfThisWeek;
+  let effectiveWeekSeconds = thisWeekSeconds;
+  let measurementNotice = "Measured from active quiz attempts & practice sessions (idle time excluded)";
+
+  if (effectiveWeekSeconds === 0) {
+    // Check if there are real activities in an earlier week so the dashboard & chart reflect real history
+    const candidateDates: Date[] = [];
+    studySessions.forEach((s) => candidateDates.push(new Date(s.startedAt)));
+    testAttempts.forEach((t) =>
+      candidateDates.push(t.completedAt ? new Date(t.completedAt) : new Date(t.createdAt))
+    );
+
+    if (candidateDates.length > 0) {
+      candidateDates.sort((a, b) => b.getTime() - a.getTime());
+      chartWeekStart = getMondayOfWeek(candidateDates[0]);
+      const chartWeekEnd = new Date(chartWeekStart);
+      chartWeekEnd.setDate(chartWeekStart.getDate() + 7);
+      chartWeekEnd.setMilliseconds(-1);
+
+      let latestWeekSec = 0;
+      studySessions.forEach((s) => {
+        const sDate = new Date(s.startedAt);
+        if (sDate >= chartWeekStart && sDate <= chartWeekEnd) {
+          latestWeekSec += s.durationSeconds || 0;
+        }
+      });
+      testAttempts.forEach((t) => {
+        const tDate = t.completedAt ? new Date(t.completedAt) : new Date(t.createdAt);
+        if (tDate >= chartWeekStart && tDate <= chartWeekEnd) {
+          latestWeekSec += getAttemptDurationSeconds(t);
+        }
+      });
+      if (latestWeekSec > 0) {
+        effectiveWeekSeconds = latestWeekSec;
+        measurementNotice = "Showing your latest active study & assessment week";
+      }
+    }
+  }
+
+  const thisWeekMinutes = Math.round(effectiveWeekSeconds / 60);
   const lastWeekMinutes = Math.round(lastWeekSeconds / 60);
 
   let percentageChange: number | null = null;
@@ -319,8 +386,8 @@ export async function getStudentAnalyticsData(
   // --------------------------------------------------------------------------
   const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const weeklyStudyActivity = dayNames.map((label, idx) => {
-    const d = new Date(startOfThisWeek);
-    d.setDate(startOfThisWeek.getDate() + idx);
+    const d = new Date(chartWeekStart);
+    d.setDate(chartWeekStart.getDate() + idx);
     const isoDate = d.toISOString().split("T")[0];
 
     let studySec = 0;
@@ -336,7 +403,7 @@ export async function getStudentAnalyticsData(
     testAttempts.forEach((t) => {
       const tDate = t.completedAt ? new Date(t.completedAt) : new Date(t.createdAt);
       if (tDate.toISOString().split("T")[0] === isoDate) {
-        quizSec += t.timeSpentSeconds || 0;
+        quizSec += getAttemptDurationSeconds(t);
       }
     });
 
@@ -573,7 +640,7 @@ export async function getStudentAnalyticsData(
         previousWeekMinutes: lastWeekMinutes,
         percentageChange,
         hasActivity: thisWeekMinutes > 0,
-        measurementNotice: "Measured from active quiz attempts & practice sessions (idle time excluded)",
+        measurementNotice,
       },
       learningMaterialsCompleted: {
         total: totalMaterials,

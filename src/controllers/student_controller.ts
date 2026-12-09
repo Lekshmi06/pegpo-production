@@ -235,6 +235,21 @@ export const getStudentController = async (
 
     const student = await getStudentById(id);
 
+    // Strict IDOR check: caller can only read their own student profile (or admin)
+    const callerRole = (req.user?.activeRole || req.user?.userType || "").toLowerCase();
+    const isAdmin = callerRole === "admin" || callerRole === "super_admin";
+    const ownsProfile =
+      (req.studentProfile && req.studentProfile._id.toString() === id) ||
+      (req.user && (student as any)?.userId?.toString() === req.user._id.toString());
+
+    if (!isAdmin && !ownsProfile) {
+      res.status(403).json({
+        success: false,
+        message: "Forbidden: You cannot access another student's profile.",
+      });
+      return;
+    }
+
     res.status(200).json({
       success: true,
       data: student,

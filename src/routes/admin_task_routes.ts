@@ -3,6 +3,7 @@ import adminTaskController from "../controllers/admin_task_controller";
 import { requireAdminAuth } from "../middlewares/admin_module_middleware";
 
 const router = Router();
+router.use(requireAdminAuth);
 
 // Root-level task endpoints (when mounted at /api/tasks)
 router.get("/", adminTaskController.getTasks);

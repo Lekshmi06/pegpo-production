@@ -62,8 +62,8 @@ export function generateSessionToken(
 
 /**
  * Verifies a session token.
- * Validates cryptographic signature and expiration.
- * Supports legacy raw ObjectId tokens during safe migration window.
+ * Strictly validates cryptographic signature and expiration.
+ * Rejects missing, unsigned, malformed, or expired tokens.
  */
 export function verifySessionToken(token: string): TokenPayload | null {
   if (!token || typeof token !== "string") {
@@ -72,7 +72,7 @@ export function verifySessionToken(token: string): TokenPayload | null {
 
   const trimmed = token.trim();
 
-  // 1. Standard signed JWT verification (3 dot-separated parts)
+  // Strictly require signed JWT (3 dot-separated parts)
   if (trimmed.split(".").length === 3) {
     try {
       const secret = getJwtSecret();
@@ -88,15 +88,6 @@ export function verifySessionToken(token: string): TokenPayload | null {
       // Signature mismatch, malformed, or expired
       return null;
     }
-  }
-
-  // 2. Safe Migration Strategy:
-  // If token is a legacy raw 24-character hexadecimal MongoDB ObjectId,
-  // allow resolution during migration window, while issuing signed tokens for all new sessions.
-  if (mongoose.Types.ObjectId.isValid(trimmed) && trimmed.length === 24) {
-    return {
-      userId: trimmed,
-    };
   }
 
   return null;

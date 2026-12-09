@@ -16,11 +16,11 @@ const router = Router();
 router.get("/dashboard/analytics", authenticateStudent, getStudentAnalyticsController);
 router.post("/dashboard/study-session", authenticateStudent, recordStudySessionController);
 
-// Profile and Lookup Endpoints
-router.post("/", createStudentController);
-router.get("/search", searchStudentController);
-router.get("/by-email/:email", getStudentByEmailController);
-router.get("/:id", getStudentController);
+// Profile and Lookup Endpoints (Authenticated)
+router.post("/", authenticateStudent, createStudentController);
+router.get("/search", authenticateStudent, searchStudentController);
+router.get("/by-email/:email", authenticateStudent, getStudentByEmailController);
+router.get("/:id", authenticateStudent, getStudentController);
 router.put("/:id", authenticateStudent, updateStudentController);
 
 export default router;
