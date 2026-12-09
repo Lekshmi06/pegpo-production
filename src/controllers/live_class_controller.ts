@@ -7,6 +7,28 @@ import LiveClassSession from "../models/LiveClassSession";
 import { generateSessionToken } from "../utils/token";
 
 /**
+ * GET /api/live-classes
+ * Lists active live classroom sessions accessible to the authenticated user.
+ */
+export async function listLiveClasses(req: Request, res: Response): Promise<void> {
+  try {
+    const userId = req.user?._id?.toString();
+    if (!userId) {
+      res.status(401).json({ success: false, error: "Unauthorized" });
+      return;
+    }
+
+    const sessions = await liveClassService.listLiveSessionsForUser(userId);
+    res.json({
+      success: true,
+      sessions,
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || "Failed to list live classes" });
+  }
+}
+
+/**
  * POST /api/live-classes
  * Creates and starts a new live classroom session.
  */

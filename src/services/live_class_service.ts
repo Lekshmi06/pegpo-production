@@ -11,6 +11,8 @@ import AcademyEnquiry from "../models/AcademyEnquiry";
 import TuitionAttendance from "../models/TuitionAttendance";
 import TeacherPayout from "../models/TeacherPayout";
 import SessionRecording from "../models/SessionRecording";
+import StudentMembership from "../models/StudentMembership";
+import StudentProfile from "../models/StudentProfile";
 
 export interface CreateLiveSessionInput {
   title: string;
@@ -64,13 +66,29 @@ export async function createLiveSession(
     }
   }
 
-  // If tied to batchId, find all active enrolled students
+  // If tied to batchId, find all active enrolled students (TuitionEnrollment or Institution StudentMembership)
   if (input.batchId && studentIds.length === 0) {
     const enrollments = await TuitionEnrollment.find({
       batchId: input.batchId,
       status: "active",
     });
     studentIds = enrollments.map((e) => e.studentId as mongoose.Types.ObjectId);
+
+    if (studentIds.length === 0 && mongoose.Types.ObjectId.isValid(input.batchId)) {
+      const memberships = await StudentMembership.find({
+        classSectionId: new mongoose.Types.ObjectId(input.batchId),
+        isActive: true,
+      }).lean();
+      if (memberships.length > 0) {
+        const profileIds = memberships.map((m) => m.studentProfileId);
+        const profiles = await StudentProfile.find({ _id: { $in: profileIds } })
+          .select("userId")
+          .lean();
+        studentIds = profiles
+          .map((p) => p.userId)
+          .filter(Boolean) as mongoose.Types.ObjectId[];
+      }
+    }
   }
 
   const hostRole = host.roles.includes("tuition_provider")
@@ -329,16 +347,23 @@ export async function verifySessionAccess(
     }
   }
 
-  // 4. Check or create ad-hoc live class session for named demo/sandbox rooms
+  // 4. Check or create room-scoped live class session (strictly isolated by sessionId/batchId — never cross-tenant fallback)
   if (!session) {
+    const escapedId = sessionId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const classSectionIdStr = sessionId.startsWith("class-") ? sessionId.slice(6) : null;
+    const batchMatch =
+      classSectionIdStr && mongoose.Types.ObjectId.isValid(classSectionIdStr)
+        ? [{ batchId: new mongoose.Types.ObjectId(classSectionIdStr) }]
+        : [];
+
     session = await LiveClassSession.findOne({
       $or: [
-        { title: new RegExp(`^${sessionId}$`, "i") },
-        { title: new RegExp(`^Classroom: ${sessionId}$`, "i") },
-        { sessionType: "smartboard_ad_hoc", status: "live" },
+        { title: new RegExp(`^${escapedId}$`, "i") },
+        { title: new RegExp(`^Classroom: ${escapedId}$`, "i") },
+        ...batchMatch,
       ],
       status: "live",
-    });
+    }).sort({ startedAt: -1 });
 
     if (!session) {
       const userDoc = await User.findById(userId);
@@ -354,24 +379,23 @@ export async function verifySessionAccess(
           hostId: new mongoose.Types.ObjectId(userId),
           hostRole: "teacher",
           status: "live",
-          sessionType: "smartboard_ad_hoc",
+          sessionType: classSectionIdStr ? "class_section" : "smartboard_ad_hoc",
+          batchId:
+            classSectionIdStr && mongoose.Types.ObjectId.isValid(classSectionIdStr)
+              ? new mongoose.Types.ObjectId(classSectionIdStr)
+              : undefined,
           authorizedStudentIds: [],
           activeParticipants: [],
           settings: { allowMicrophone: true, allowCamera: true, allowScreenShare: true, allowChat: true },
           startedAt: new Date(),
         });
       } else {
-        const anyActiveLive = await LiveClassSession.findOne({ status: "live" }).sort({ startedAt: -1 });
-        if (anyActiveLive) {
-          session = anyActiveLive;
-        } else {
-          return {
-            authorized: true,
-            isHost: false,
-            isWaiting: true,
-            error: "WAITING_FOR_TEACHER",
-          };
-        }
+        return {
+          authorized: true,
+          isHost: false,
+          isWaiting: true,
+          error: "WAITING_FOR_TEACHER",
+        };
       }
     }
   }
@@ -460,7 +484,26 @@ export async function endLiveSession(
   sessionId: string,
   hostId: string
 ): Promise<ILiveClassSession> {
-  const session = await LiveClassSession.findById(sessionId);
+  let session: ILiveClassSession | null = null;
+  if (mongoose.Types.ObjectId.isValid(sessionId)) {
+    session = await LiveClassSession.findById(sessionId);
+  }
+  if (!session) {
+    const escapedId = sessionId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const classSectionIdStr = sessionId.startsWith("class-") ? sessionId.slice(6) : null;
+    const batchMatch =
+      classSectionIdStr && mongoose.Types.ObjectId.isValid(classSectionIdStr)
+        ? [{ batchId: new mongoose.Types.ObjectId(classSectionIdStr) }]
+        : [];
+    session = await LiveClassSession.findOne({
+      $or: [
+        { title: new RegExp(`^${escapedId}$`, "i") },
+        { title: new RegExp(`^Classroom: ${escapedId}$`, "i") },
+        ...batchMatch,
+      ],
+      status: "live",
+    }).sort({ startedAt: -1 });
+  }
   if (!session) {
     throw new Error("Classroom session not found");
   }
@@ -524,7 +567,7 @@ export async function endLiveSession(
   const attendanceLogs = Array.from(logsMap.values());
 
   const updated = await LiveClassSession.findByIdAndUpdate(
-    sessionId,
+    session._id,
     {
       $set: {
         status: "ended",
@@ -537,62 +580,66 @@ export async function endLiveSession(
     { returnDocument: 'after' }
   );
 
-  // Persist into TuitionAttendance record
-  try {
-    const studentRecords = attendanceLogs
-      .filter((l) => l.role === "student")
-      .map((l) => ({
-        studentId: l.userId,
-        status: "present" as const,
-        remarks: `Attended WebRTC Live SmartBoard session (${l.durationMinutes} mins)`,
-        markedAt: endedAt,
-      }));
+  const isTuitionSession =
+    session.sessionType === "tuition" || Boolean(session.tuitionSessionId);
 
-    if (studentRecords.length > 0) {
-      await TuitionAttendance.findOneAndUpdate(
-        { sessionId: session._id },
-        {
-          sessionId: session._id,
-          providerId: session.hostId,
-          records: studentRecords,
-        },
-        { upsert: true, new: true }
-      );
-    }
-  } catch (attErr) {
-    console.warn("[LiveClassService] Could not persist TuitionAttendance:", attErr);
-  }
+  // Persist into TuitionAttendance & TeacherPayout ONLY for Academy Tuition sessions
+  if (isTuitionSession) {
+    try {
+      const studentRecords = attendanceLogs
+        .filter((l) => l.role === "student")
+        .map((l) => ({
+          studentId: l.userId,
+          status: "present" as const,
+          remarks: `Attended WebRTC Live SmartBoard session (${l.durationMinutes} mins)`,
+          markedAt: endedAt,
+        }));
 
-  // Create or verify TeacherPayout record for completed teaching session
-  try {
-    const existingPayout = await TeacherPayout.findOne({ sessionId: session._id });
-    if (!existingPayout) {
-      const durationHours = Math.max(0.5, Number((totalDurationMinutes / 60).toFixed(2)));
-      const payoutRate = 600; // Standard INR 600/hr
-      const totalAmount = Math.round(durationHours * payoutRate);
-
-      await TeacherPayout.create({
-        teacherId: session.hostId,
-        sessionId: session._id,
-        isTrial: false,
-        subject: session.title,
-        durationHours,
-        payoutRate,
-        totalAmount,
-        currency: "INR",
-        attendanceVerified: true,
-        status: "pending_review",
-        statusHistory: [
+      if (studentRecords.length > 0) {
+        await TuitionAttendance.findOneAndUpdate(
+          { sessionId: session._id },
           {
-            status: "pending_review",
-            changedAt: new Date(),
-            note: `Auto-logged from concluded Live SmartBoard session (${totalDurationMinutes} mins, ${attendanceLogs.length} attendees)`,
+            sessionId: session._id,
+            providerId: session.hostId,
+            records: studentRecords,
           },
-        ],
-      });
+          { upsert: true, new: true }
+        );
+      }
+    } catch (attErr) {
+      console.warn("[LiveClassService] Could not persist TuitionAttendance:", attErr);
     }
-  } catch (payoutErr) {
-    console.warn("[LiveClassService] Could not persist TeacherPayout:", payoutErr);
+
+    try {
+      const existingPayout = await TeacherPayout.findOne({ sessionId: session._id });
+      if (!existingPayout) {
+        const durationHours = Math.max(0.5, Number((totalDurationMinutes / 60).toFixed(2)));
+        const payoutRate = 600; // Standard INR 600/hr
+        const totalAmount = Math.round(durationHours * payoutRate);
+
+        await TeacherPayout.create({
+          teacherId: session.hostId,
+          sessionId: session._id,
+          isTrial: false,
+          subject: session.title,
+          durationHours,
+          payoutRate,
+          totalAmount,
+          currency: "INR",
+          attendanceVerified: true,
+          status: "pending_review",
+          statusHistory: [
+            {
+              status: "pending_review",
+              changedAt: new Date(),
+              note: `Auto-logged from concluded Live SmartBoard session (${totalDurationMinutes} mins, ${attendanceLogs.length} attendees)`,
+            },
+          ],
+        });
+      }
+    } catch (payoutErr) {
+      console.warn("[LiveClassService] Could not persist TeacherPayout:", payoutErr);
+    }
   }
 
   // If tied to TuitionSession, update its status to completed
@@ -710,4 +757,68 @@ export async function updateParticipantMedia(
       },
     }
   );
+}
+
+/**
+ * Lists active live classroom sessions accessible to the authenticated teacher or student.
+ */
+export async function listLiveSessionsForUser(userId: string): Promise<any[]> {
+  const userObjectId = new mongoose.Types.ObjectId(userId);
+
+  // Gather student's active classSectionIds and tuition batchIds
+  const profiles = await StudentProfile.find({ userId: userObjectId }).select("_id classSectionId").lean();
+  const profileIds = profiles.map((p) => p._id);
+  const directSectionIds = profiles
+    .map((p) => p.classSectionId)
+    .filter(Boolean) as mongoose.Types.ObjectId[];
+
+  const memberships =
+    profileIds.length > 0
+      ? await StudentMembership.find({ studentProfileId: { $in: profileIds }, isActive: true })
+          .select("classSectionId")
+          .lean()
+      : [];
+
+  const tuitionEnrollments = await TuitionEnrollment.find({
+    studentId: userObjectId,
+    status: "active",
+  })
+    .select("batchId")
+    .lean();
+
+  const enrolledBatchIds = [
+    ...directSectionIds,
+    ...memberships.map((m) => m.classSectionId),
+    ...tuitionEnrollments.map((e) => e.batchId).filter(Boolean),
+  ].filter(Boolean);
+
+  const sessions = await LiveClassSession.find({
+    status: "live",
+    title: { $not: /^demo-/i },
+    $or: [
+      { hostId: userObjectId },
+      { authorizedStudentIds: userObjectId },
+      ...(enrolledBatchIds.length > 0 ? [{ batchId: { $in: enrolledBatchIds } }] : []),
+      {
+        sessionType: "smartboard_ad_hoc",
+        authorizedStudentIds: { $size: 0 },
+      },
+    ],
+  })
+    .populate("hostId", "name email avatar")
+    .sort({ startedAt: -1 })
+    .limit(25)
+    .lean();
+
+  return sessions.map((s: any) => ({
+    _id: s._id?.toString(),
+    title: s.title,
+    sessionType: s.sessionType,
+    status: s.status,
+    startedAt: s.startedAt || s.createdAt,
+    batchId: s.batchId?.toString(),
+    hostName: s.hostId?.name || "Instructor",
+    hostId: s.hostId?._id?.toString() || s.hostId?.toString(),
+    participantCount: Array.isArray(s.activeParticipants) ? s.activeParticipants.length : 0,
+  }));
 }

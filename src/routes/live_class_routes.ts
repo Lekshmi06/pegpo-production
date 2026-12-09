@@ -10,6 +10,9 @@ router.get("/config/ice", liveClassCtrl.getIceConfig);
 // Verify Demo Trial Session Token (Public / No-auth required)
 router.get("/demo/verify/:token", liveClassCtrl.verifyDemoToken);
 
+// List active live classes for the authenticated teacher or student
+router.get("/", authenticateUser, liveClassCtrl.listLiveClasses);
+
 // Create / Start live class (Teacher, Tuition Provider, Institution)
 router.post("/", authenticateUser, liveClassCtrl.createLiveClass);
 
